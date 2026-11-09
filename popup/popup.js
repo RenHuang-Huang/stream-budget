@@ -1,5 +1,5 @@
 import { monthKey } from '../src/lib/budget.js';
-import { platformLabel, manualPlatforms } from '../src/lib/platforms.js';
+import { platformLabel, manualPlatforms, platformItems, useSettings } from '../src/lib/platforms.js';
 
 const $ = (s) => document.querySelector(s);
 const send = (type, payload = {}) =>
@@ -41,10 +41,20 @@ async function render() {
     .map((u) => `<li><span class="chip">${esc(platformLabel(u.platform))}</span><span class="ch">${esc(u.channel || '(無名稱)')}</span><span class="amt num">NT$${fmt(u.spent)}</span></li>`).join('')
     || '<li class="muted">沒有未對應的頻道</li>';
 
-  $('#manualPlatform').innerHTML ||= manualPlatforms().map((p) => `<option value="${p.key}">${esc(p.label)}</option>`).join('');
+  if (!$('#manualPlatform').options.length) {
+    $('#manualPlatform').innerHTML = manualPlatforms().map((p) => `<option value="${p.key}">${esc(p.label)}</option>`).join('');
+    renderKinds();
+  }
   $('#manualStreamer').innerHTML = s.streamers.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
 }
 
+// 項目跟著平台變（內建項目＋設定頁「平台與項目」加的）
+function renderKinds() {
+  $('#manualKind').innerHTML = platformItems($('#manualPlatform').value).map((k) => `<option>${esc(k)}</option>`).join('') || '<option>其他</option>';
+}
+$('#manualPlatform').addEventListener('change', renderKinds);
+
+useSettings(await send('getSettings'));
 $('#month').value = monthKey(new Date());
 $('#month').addEventListener('change', render);
 document.querySelector('[name=date]').valueAsDate = new Date();

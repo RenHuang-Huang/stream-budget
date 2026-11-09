@@ -1,4 +1,4 @@
-import { aliasPlatforms, connectables } from '../src/lib/platforms.js';
+import { aliasPlatforms, connectables, allPlatforms, builtinItems, useSettings, CUSTOM_COLORS } from '../src/lib/platforms.js';
 
 const $ = (s) => document.querySelector(s);
 const send = (type, payload = {}) =>
@@ -7,11 +7,15 @@ const send = (type, payload = {}) =>
 const PLATS = aliasPlatforms().map((p) => p.key);
 
 // 直播主表格：每個支援別名的平台一欄（平台清單見 src/lib/platforms.js）
-$('#cols').innerHTML = `<col class="c-name"><col class="c-limit">${'<col>'.repeat(PLATS.length)}<col class="c-del">`;
+$('#cols').innerHTML = `<col class="c-name"><col class="c-limit">${'<col>'.repeat(PLATS.length)}<col class="c-lock"><col class="c-del">`;
 $('#heads').innerHTML = '<th>名稱</th><th>月上限 NT$</th>' +
   aliasPlatforms().map((p) => `<th><span class="plat"><i style="background:var(${p.color})"></i>${p.label} 別名</span></th>`).join('') +
-  '<th aria-label="刪除"></th>';
+  '<th title="鎖定的直播主，自動對應不會修改他的別名">鎖定</th><th aria-label="刪除"></th>';
 let settings;
+// 平台與項目的編輯中狀態（按儲存才寫回設定）
+let draft = { customPlatforms: [], platformItems: {} };
+// 每個平台已有幾筆紀錄：有紀錄的自訂平台不能刪（刪了那些紀錄就不知道是哪個平台）
+let recordCounts = {};
 // 刪掉的「自動」直播主的頻道：儲存時加進 autoMatchIgnore，之後不再自動建立
 const pendingIgnore = new Set();
 
@@ -23,10 +27,12 @@ function rowHtml(s) {
     <td><div class="namecell"><input name="name">${s.auto ? '<span class="badge" title="由系統依頻道名稱自動建立">自動</span>' : ''}</div></td>
     <td><input name="limit" type="number" min="0"></td>
     ${PLATS.map((p) => `<td><input name="${p}" placeholder="—"></td>`).join('')}
+    <td class="lockcell"><input type="checkbox" name="locked" aria-label="鎖定（自動對應不會修改）" title="鎖定：自動對應不會修改這位直播主的別名"></td>
     <td><button class="del" title="刪除" aria-label="刪除"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></td>`;
   tr.querySelector('[name=name]').value = s.name;
   tr.querySelector('[name=limit]').value = s.limit ?? settings.defaultStreamerLimit;
   for (const p of PLATS) tr.querySelector(`[name=${p}]`).value = (s.aliases?.[p] || []).join(', ');
+  tr.querySelector('[name=locked]').checked = s.locked ?? !s.auto;
   tr.querySelector('.del').onclick = () => {
     if (s.auto) for (const p of PLATS) for (const a of s.aliases?.[p] || []) pendingIgnore.add(a);
     tr.remove();
@@ -36,6 +42,19 @@ function rowHtml(s) {
 }
 
 function render() {
+  useSettings(settings);
+  const d = settings.display;
+  $('#dispBanner').checked = d.banner !== false;
+  $('#dispBannerPos').value = d.bannerPosition || 'auto';
+  $('#dispBannerPos').disabled = d.banner === false;
+  $('#dispGuard').checked = d.guard !== false;
+  $('#dispNotify').checked = d.notify !== false;
+  $('#dispBadge').value = d.badge || 'percent';
+  draft = {
+    customPlatforms: (settings.customPlatforms || []).map((p) => ({ ...p })),
+    platformItems: Object.fromEntries(Object.entries(settings.platformItems || {}).map(([k, v]) => [k, [...v]])),
+  };
+  renderPlatforms();
   for (const k of ['totalLimit', 'defaultStreamerLimit', 'warnRatio', 'bitsToTWD']) $(`#${k}`).value = settings[k];
   $('#autoMatch').checked = settings.autoMatch !== false;
   $('#usdToTWD').value = settings.fxRates?.USD ?? 32;
@@ -62,7 +81,7 @@ function setSaveState(state, text) {
 }
 function markDirty() { setSaveState('dirty', '有尚未儲存的變更'); }
 const markClean = () => setSaveState('', '設定都已儲存');
-for (const id of ['#sec-limits', '#sec-streamers', '#sec-gpay']) {
+for (const id of ['#sec-limits', '#sec-display', '#sec-streamers', '#sec-platforms', '#sec-gpay']) {
   $(id).addEventListener('input', markDirty);
   $(id).addEventListener('change', markDirty);
 }
@@ -77,6 +96,16 @@ function collect() {
     warnRatio: num('warnRatio'),
     bitsToTWD: num('bitsToTWD'),
     autoMatch: $('#autoMatch').checked,
+    display: {
+      ...settings.display,
+      banner: $('#dispBanner').checked,
+      bannerPosition: $('#dispBannerPos').value,
+      guard: $('#dispGuard').checked,
+      notify: $('#dispNotify').checked,
+      badge: $('#dispBadge').value,
+    },
+    customPlatforms: draft.customPlatforms.map((p) => ({ ...p, label: p.label.trim() })).filter((p) => p.label),
+    platformItems: Object.fromEntries(Object.entries(draft.platformItems).filter(([, v]) => v.length)),
     fxRates: { ...(settings.fxRates || {}), USD: num('usdToTWD') || 32 },
     syncInterval: Number($('#syncInterval').value),
     autoMatchIgnore: [...new Set([...(settings.autoMatchIgnore || []), ...pendingIgnore])],
@@ -89,6 +118,7 @@ function collect() {
         name: tr.querySelector('[name=name]').value.trim(),
         limit: Number(tr.querySelector('[name=limit]').value),
         aliases: Object.fromEntries(PLATS.map((p) => [p, split(tr.querySelector(`[name=${p}]`).value)])),
+        locked: tr.querySelector('[name=locked]').checked,
         ...(tr.dataset.auto ? { auto: true } : {}),
       }))
       .filter((s) => s.name),
@@ -111,27 +141,169 @@ $('#runAutoMatch').onclick = async () => {
   settings = await send('getSettings');
   render();
   markClean();
+  const skipped = r.skipped?.length ? `；${r.skipped.join('、')} 已鎖定，相近的頻道留在「未對應」` : '';
   $('#autoMatchStatus').textContent =
-    r.added.length || r.extended.length
+    (r.added.length || r.extended.length
       ? `新增 ${r.added.length} 位${r.added.length ? `（${r.added.join('、')}）` : ''}；補別名 ${r.extended.length} 位`
-      : '沒有可以自動對應的頻道';
+      : '沒有可以自動對應的頻道') + skipped;
+};
+
+$('#dispBanner').addEventListener('change', (e) => { $('#dispBannerPos').disabled = !e.target.checked; });
+
+// ── 平台與項目 ──
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const X = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+const COLOR_NAMES = { '--series-1': '藍', '--series-2': '橘', '--series-3': '綠', '--series-4': '黃', '--series-5': '粉', '--series-6': '紫' };
+
+function renderPlatforms() {
+  // 用草稿裡的自訂平台列出（還沒儲存的新平台也要出現）
+  useSettings({ ...settings, customPlatforms: draft.customPlatforms.filter((p) => p.label.trim()), platformItems: draft.platformItems });
+  const list = allPlatforms();
+  const drafts = new Map(draft.customPlatforms.map((p) => [p.key, p]));
+  for (const p of draft.customPlatforms) if (!list.some((x) => x.key === p.key)) list.splice(list.length - 1, 0, { ...p, custom: true, color: p.color });
+  $('#platList').replaceChildren(...list.map((p) => {
+    const li = document.createElement('li');
+    li.dataset.key = p.key;
+    const cp = drafts.get(p.key);
+    const n = recordCounts[p.key] || 0;
+    li.innerHTML = cp
+      ? `<div class="plat-head"><i class="sw" style="background:var(${cp.color})"></i>
+           <input name="label" maxlength="20" aria-label="平台名稱" value="${esc(cp.label)}">
+           <select name="color" aria-label="顏色">${CUSTOM_COLORS.map((c) => `<option value="${c}" ${c === cp.color ? 'selected' : ''}>${COLOR_NAMES[c]}</option>`).join('')}</select></div>`
+      : `<div class="plat-head"><i class="sw" style="background:var(${p.color})"></i><span>${esc(p.label)}</span><small>內建</small></div>`;
+    const chips = document.createElement('div');
+    chips.className = 'chips';
+    chips.innerHTML =
+      builtinItems(p.key).map((it) => `<span class="chip" title="內建項目">${esc(it)}</span>`).join('') +
+      (draft.platformItems[p.key] || []).map((it, i) => `<span class="chip extra">${esc(it)}<button type="button" data-i="${i}" aria-label="移除 ${esc(it)}">${X}</button></span>`).join('') +
+      `<input class="chip-add" maxlength="20" placeholder="＋ 新增項目" aria-label="替 ${esc(p.label)} 新增項目">`;
+    li.appendChild(chips);
+    const del = document.createElement('div');
+    if (cp) {
+      del.innerHTML = `<button class="del" type="button" aria-label="刪除平台" ${n ? 'disabled' : ''} title="${n ? `已有 ${n} 筆紀錄，不能刪除（可以改名）` : '刪除平台'}">${X}</button>`;
+      del.querySelector('button').onclick = () => {
+        draft.customPlatforms = draft.customPlatforms.filter((x) => x.key !== p.key);
+        delete draft.platformItems[p.key];
+        markDirty();
+        renderPlatforms();
+      };
+    }
+    li.appendChild(del);
+    // 事件
+    if (cp) {
+      li.querySelector('[name=label]').oninput = (e) => { cp.label = e.target.value; };
+      li.querySelector('[name=color]').onchange = (e) => { cp.color = e.target.value; li.querySelector('.sw').style.background = `var(${cp.color})`; };
+    }
+    chips.querySelectorAll('button[data-i]').forEach((b) => (b.onclick = () => {
+      draft.platformItems[p.key].splice(Number(b.dataset.i), 1);
+      markDirty();
+      renderPlatforms();
+    }));
+    const input = chips.querySelector('.chip-add');
+    const add = () => {
+      const v = input.value.trim();
+      if (!v) return;
+      const items = (draft.platformItems[p.key] ||= []);
+      if (!builtinItems(p.key).includes(v) && !items.includes(v)) items.push(v);
+      markDirty();
+      renderPlatforms();
+      $(`#platList li[data-key="${p.key}"] .chip-add`)?.focus();
+    };
+    input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+    input.onblur = add;
+    return li;
+  }));
+}
+
+$('#addPlat').onclick = () => {
+  const label = $('#newPlatName').value.trim();
+  if (!label) { $('#platStatus').textContent = '請先輸入平台名稱'; $('#newPlatName').focus(); return; }
+  if (allPlatforms().some((p) => p.label === label) || draft.customPlatforms.some((p) => p.label === label)) {
+    $('#platStatus').textContent = `已經有「${label}」`;
+    return;
+  }
+  const used = new Set(draft.customPlatforms.map((p) => p.color));
+  const color = CUSTOM_COLORS.find((c) => !used.has(c)) || CUSTOM_COLORS[0];
+  draft.customPlatforms.push({ key: `c-${Date.now().toString(36)}`, label, color });
+  $('#newPlatName').value = '';
+  $('#platStatus').textContent = `已新增「${label}」，可以替它加項目，記得按儲存`;
+  markDirty();
+  renderPlatforms();
+};
+$('#newPlatName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#addPlat').click(); } });
+
+// ── 雲端同步 ──
+const fmtTime = (t) => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+async function renderCloud(st) {
+  st ||= await send('driveStatus');
+  $('#cloudFolder').textContent = st.folderName;
+  const box = $('#cloudBox');
+  const on = st.enabled && st.permitted;
+  $('#cloudConnect').hidden = on;
+  $('#cloudSync').hidden = !on;
+  $('#cloudOff').hidden = !st.enabled;
+  $('#cloudConnect').disabled = !st.configured;
+  let text, state;
+  if (!st.configured) {
+    text = '這個版本還沒設定 Google 登入用的 OAuth 用戶端，暫時無法使用（開發者請見 docs/Google雲端同步設定.md）';
+    state = 'warn';
+  } else if (!st.enabled) {
+    text = '尚未連結。連結後，這台電腦的設定會和雲端硬碟上的設定檔保持一致。';
+    state = '';
+  } else if (st.lastError) {
+    text = `同步失敗：${st.lastError}`;
+    state = 'error';
+  } else if (st.syncedAt) {
+    const what = { push: '已上傳這台電腦的設定', pull: `已套用雲端的設定${st.remoteDevice ? `（來自 ${st.remoteDevice}）` : ''}`, same: '設定已是最新' }[st.lastAction] || '已同步';
+    text = `${what}・${fmtTime(st.syncedAt)}`;
+    state = 'on';
+  } else {
+    text = '已連結，等待第一次同步…';
+    state = 'on';
+  }
+  box.dataset.state = state;
+  $('#cloudStatus').textContent = text;
+}
+async function afterCloudAction(st) {
+  await renderCloud(st);
+  if (st?.lastAction === 'pull') { settings = await send('getSettings'); render(); markClean(); }
+}
+$('#cloudConnect').onclick = async () => {
+  // 權限要在點擊當下要（前面不能有 await）
+  const ok = await chrome.permissions.request({ permissions: ['identity'] }).catch(() => false);
+  if (!ok) { $('#cloudStatus').textContent = '需要允許「登入 Google 帳號」權限才能同步'; return; }
+  $('#cloudStatus').textContent = '連結中…（請在跳出的視窗選擇 Google 帳號並允許）';
+  await afterCloudAction(await send('driveConnect').catch((e) => ({ lastError: String(e) })));
+};
+$('#cloudSync').onclick = async () => {
+  $('#cloudStatus').textContent = '同步中…';
+  await afterCloudAction(await send('driveSyncNow'));
+};
+$('#cloudOff').onclick = async () => {
+  await renderCloud(await send('driveDisconnect'));
+  await chrome.permissions.remove({ permissions: ['identity'] }).catch(() => {});
+  renderCloud();
 };
 
 $('#save').onclick = async () => {
   settings = collect();
   pendingIgnore.clear();
   await send('saveSettings', { settings });
+  settings = await send('getSettings');
+  render();
+  setTimeout(() => renderCloud(), 4500); // 約 3 秒後上傳雲端，之後更新狀態
   setSaveState('saved', '已儲存');
   setTimeout(() => $('#savebar').classList.contains('saved') && markClean(), 2000);
 };
 
-$('#export').onclick = async () => {
-  const data = await send('exportData');
+function download(data, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-  a.download = `stream-budget-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `${name}-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
-};
+}
+$('#exportSettings').onclick = async () => download(await send('exportSettings'), 'stream-budget-settings');
+$('#export').onclick = async () => download(await send('exportData'), 'stream-budget');
 
 $('#import').onchange = async (e) => {
   const file = e.target.files[0];
@@ -139,14 +311,16 @@ $('#import').onchange = async (e) => {
   if (!file) return;
   let data;
   try { data = JSON.parse(await file.text()); } catch { data = null; }
-  if (!data?.settings || typeof data.settings !== 'object') {
+  let r;
+  try { r = await send('importData', { data }); } catch {
     setSaveState('dirty', '這不是斗內預算管家匯出的 JSON 檔，沒有匯入');
     return;
   }
-  await send('importData', { data: { settings: data.settings, records: data.records || {} } });
   settings = await send('getSettings');
   render();
-  setSaveState('saved', '已匯入；換電腦或改裝商店版時，請到「連結平台」重新允許網站存取');
+  setSaveState('saved', r.records
+    ? '已匯入設定與交易紀錄；換電腦或改裝商店版時，請到「連結平台」重新允許網站存取'
+    : '已匯入設定（交易紀錄沒有變動）');
   setTimeout(() => $('#savebar').classList.contains('saved') && markClean(), 6000);
 };
 
@@ -266,7 +440,13 @@ $('#backfillSkip').onclick = async () => {
 };
 
 settings = await send('getSettings');
+for (const r of await send('getRecords')) recordCounts[r.platform] = (recordCounts[r.platform] || 0) + 1;
 render();
+// 打開設定頁時跟雲端比對一次（另一台電腦改過設定的話，這裡就會套用）
+renderCloud().then(async () => {
+  const st = await send('driveStatus');
+  if (st.enabled && st.permitted && st.configured) await afterCloudAction(await send('driveSyncNow'));
+});
 connections = await send('getConnections');
 renderConnections();
 if (!(await send('getSetupDone'))) {

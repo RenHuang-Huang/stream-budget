@@ -2,7 +2,7 @@
 
 上架與送審用的資訊。改到 `manifest.json` 的權限、網站存取、說明或資料處理方式時，這份要一起更新。
 
-最後更新：2026-11-06（對應 manifest `version` 0.1.2）
+最後更新：2026-11-09（對應 manifest `version` 0.2.0）
 
 ## 商店資訊
 
@@ -25,6 +25,8 @@
 - 依直播主與總額設定每月上限，接近或超過時提醒
 - 在贊助按鈕旁顯示「送出後本月會變成多少」（只提醒，不影響送出）
 - 自己選要連結哪些平台，沒連結的網站完全不讀取
+- 可以自訂平台與項目（例如買動漫的周邊），手動記錄其他地方的花費
+- 設定檔可同步到你自己的 Google 雲端硬碟（選用），多台電腦保持一致
 - 跨平台自動把同一位直播主的頻道對應在一起
 - 每月趨勢、平台比例、日曆熱力圖等統計圖表
 - 所有資料只存在你的電腦，不會上傳到任何伺服器
@@ -49,7 +51,8 @@
 | `storage` | 在本機儲存使用者的設定（每月上限、直播主別名）與讀到的贊助紀錄；`storage.session` 記錄目前開著哪些平台頁面與匯入進度 | `src/background.js` |
 | `notifications` | 某位直播主或本月總額達到提醒門檻、超過上限時通知使用者 | `src/background.js` |
 | `scripting` | 使用者在選項頁勾選要連結的平台並允許網站存取後，才為那些網站註冊讀取紀錄與顯示提醒的腳本；取消連結時移除。沒連結的網站不會注入任何腳本 | `src/background.js`（`syncConnections`） |
-| `alarms` | 依使用者選擇的頻率（關閉／每小時／每 6 小時／每天）定期檢查是否需要自動更新紀錄 | `src/background.js` |
+| `alarms` | 依使用者選擇的頻率（關閉／每小時／每 6 小時／每天）定期檢查是否需要自動更新紀錄；開啟雲端同步時，同一個定時檢查也比對雲端設定檔 | `src/background.js` |
+| `identity`（選用，`optional_permissions`） | 使用者在設定頁「雲端同步」按「連結 Google 雲端硬碟」時才要求，用 `chrome.identity.getAuthToken` 取得 Google 授權，把設定檔存到使用者自己的雲端硬碟。授權範圍只有 `drive.file`（只能存取擴充功能自己建立的資料夾與檔案）。按「中斷連結」會撤銷授權並移除權限 | `src/lib/drive.js`、`src/background.js`（`driveSync`） |
 
 未要求 `tabs` 權限：`chrome.tabs.create/remove/get` 只用來開關擴充功能自己開的背景分頁，不讀取分頁網址或標題。
 
@@ -70,6 +73,8 @@
 
 `twitch-main.js` 以 `"world": "MAIN"` 執行：Twitch 錢包頁的交易資料只存在網頁的 React 元件裡，隔離環境讀不到。這支腳本只讀取資料、寫到 `<tr data-sb>` 屬性，不修改頁面、不送出任何請求。
 
+`oauth2`：`client_id` 是 Google Cloud 上「Chrome 擴充功能」類型的 OAuth 用戶端（綁定商店版的擴充功能 ID），`scopes` 只有 `https://www.googleapis.com/auth/drive.file`。建立方式見 [docs/Google雲端同步設定.md](docs/Google雲端同步設定.md)；`npm run pack` 發現還是範本值時會警告。
+
 ## 遠端程式碼
 
 不使用。所有程式碼都包在擴充功能裡；圖表函式庫 Chart.js 與 D3 放在 `vendor/`（附授權檔），不從 CDN 載入。
@@ -89,7 +94,7 @@
 - 不將使用者資料用於與單一用途無關的目的
 - 不將使用者資料用於判斷信用或放款
 
-不需要也沒有任何後端伺服器；擴充功能不會發出任何網路請求。
+不需要也沒有任何後端伺服器。唯一的網路請求是使用者自己開啟「雲端同步」後，呼叫 Google Drive API（`www.googleapis.com`）讀寫使用者自己雲端硬碟裡的設定檔；設定檔不含交易紀錄。沒開雲端同步時，擴充功能不會發出任何網路請求。
 
 ### 隱私權政策
 
@@ -128,6 +133,7 @@
 
 | 日期 | 版本 | 權限／資料相關變更 |
 |---|---|---|
+| 2026-11-09 | 0.2.0 | 新增選用權限 `identity` 與 `oauth2`（`drive.file`），只在使用者開啟「雲端同步」時要求；同步內容只有設定（不含交易紀錄），存在使用者自己的 Google 雲端硬碟。PRIVACY.md 同步更新 |
 | 2026-11-06 | 0.1.2 | 首次送審（不公開）；權限與資料處理無變更；新增隱私權政策 `PRIVACY.md` |
 | 2026-11-05 | 0.1.0 | 網站存取改為選用（`optional_host_permissions`），使用者在「連結平台」勾選並允許後才讀取；新增 `scripting` 權限用來動態註冊腳本 |
 | 2026-11-05 | 0.1.0 | 初版：`storage`、`notifications`、`alarms`；HiveBee、YouTube、Google 付款中心、Twitch 網站存取 |

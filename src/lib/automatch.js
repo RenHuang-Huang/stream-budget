@@ -1,6 +1,6 @@
 // 未對應頻道自動對應：把交易紀錄上的頻道名稱依「共同名稱片段」分組，
 // 同一組視為同一位直播主（跨平台），自動補別名或新增直播主。純函式，方便測試。
-import { matchStreamer, norm } from './budget.js';
+import { matchStreamer, norm, isLocked } from './budget.js';
 
 // 常見但不能代表個人的字，不拿來比對（避免把不相關的頻道併在一起）
 const STOP = new Set([
@@ -54,7 +54,9 @@ export function displayName(names) {
 /**
  * @param channels  [{ platform, channel }]（可重複），通常是所有紀錄裡的頻道
  * @param settings  目前設定
- * @returns { settings, added: [直播主名稱], extended: [直播主名稱] }；沒變動時 settings 原樣回傳
+ * 已鎖定的直播主（見 isLocked，使用者自己設定的預設鎖定）不會被補別名：和他重疊的頻道維持「未對應」，
+ * 由使用者決定要不要加進別名，所以按「立即對應」不會改到已經設定好的清單。
+ * @returns { settings, added: [直播主名稱], extended: [直播主名稱], skipped: [直播主名稱] }；沒變動時 settings 原樣回傳
  */
 export function autoMatch(channels, settings) {
   const ignore = new Set((settings.autoMatchIgnore || []).map(norm));
@@ -76,7 +78,7 @@ export function autoMatch(channels, settings) {
     if (segs.size) seen.set(key, { platform, channel, segs });
   }
   const items = [...seen.values()];
-  if (!items.length) return { settings, added: [], extended: [] };
+  if (!items.length) return { settings, added: [], extended: [], skipped: [] };
 
   // 併查集：有共同片段就同一組
   const parent = items.map((_, i) => i);
@@ -96,7 +98,9 @@ export function autoMatch(channels, settings) {
   });
 
   // 既有直播主的片段，用來判斷一組是不是某位已設定的直播主在新平台的頻道
-  const streamers = settings.streamers.map((s) => ({ ...s, aliases: { ...s.aliases } }));
+  const streamers = settings.streamers.map((s) => ({
+    ...s, aliases: Object.fromEntries(Object.entries(s.aliases || {}).map(([k, v]) => [k, [...v]])),
+  }));
   const streamerSegs = streamers.map((s) => {
     const all = new Set(segments(s.name));
     for (const list of Object.values(s.aliases || {})) for (const a of list) for (const x of segments(a)) all.add(x);
@@ -104,10 +108,14 @@ export function autoMatch(channels, settings) {
     return all;
   });
 
-  const added = [], extended = [];
+  const added = [], extended = [], skipped = [];
   for (const group of groups.values()) {
     const segs = new Set(group.flatMap((g) => [...g.segs]));
     const hit = streamerSegs.findIndex((ss) => [...ss].some((x) => segs.has(x)));
+    if (hit >= 0 && isLocked(streamers[hit])) {
+      if (!skipped.includes(streamers[hit].name)) skipped.push(streamers[hit].name);
+      continue;
+    }
     const target = hit >= 0
       ? streamers[hit]
       : (() => {
@@ -129,5 +137,6 @@ export function autoMatch(channels, settings) {
     }
     if (hit >= 0 && !extended.includes(target.name)) extended.push(target.name);
   }
-  return { settings: { ...settings, streamers }, added, extended };
+  if (!added.length && !extended.length) return { settings, added, extended, skipped };
+  return { settings: { ...settings, streamers }, added, extended, skipped };
 }

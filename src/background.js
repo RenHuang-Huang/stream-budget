@@ -1,4 +1,6 @@
-import { DEFAULT_SETTINGS, summarize, monthKey, newAlerts, toTWD, previewSpend } from './lib/budget.js';
+import { DEFAULT_SETTINGS, summarize, monthKey, newAlerts, toTWD, previewSpend, withDefaults, badgeText } from './lib/budget.js';
+import { packSettings, readPack, applyRemote, decide } from './lib/settings-sync.js';
+import * as drive from './lib/drive.js';
 import { autoMatch } from './lib/automatch.js';
 import { backfillUrls, isTabDoneKey, connectables, contentScriptsOf } from './lib/platforms.js';
 
@@ -7,7 +9,16 @@ const set = (obj) => chrome.storage.local.set(obj);
 
 async function getSettings() {
   const { settings } = await get('settings');
-  return settings || DEFAULT_SETTINGS;
+  return withDefaults(settings);
+}
+
+/**
+ * 寫入設定。touch：這是使用者層級的修改（要同步到雲端），會記下修改時間並排程上傳；
+ * 只改這台電腦自己的欄位（例如連結平台）或剛從雲端下載下來的，不 touch。
+ */
+async function saveSettingsLocal(settings, { touch = true } = {}) {
+  await set(touch ? { settings, settingsUpdatedAt: Date.now() } : { settings });
+  if (touch) scheduleDrivePush();
 }
 
 async function getRecords() {
@@ -17,19 +28,20 @@ async function getRecords() {
 
 async function currentSummary(month = monthKey(new Date())) {
   const [settings, records] = await Promise.all([getSettings(), getRecords()]);
-  return summarize(Object.values(records), settings, month);
+  // prefs：平台網頁上的狀態條要不要顯示、放哪裡（content script 依這個決定）
+  return { ...summarize(Object.values(records), settings, month), prefs: settings.display };
 }
 
 async function refreshBadgeAndAlerts() {
   const summary = await currentSummary();
-  const pct = summary.totalLimit ? Math.round((summary.total / summary.totalLimit) * 100) : 0;
   const color = { ok: '#2e7d32', warn: '#f5a000', over: '#d32f2f' }[summary.totalLevel];
-  await chrome.action.setBadgeText({ text: `${pct}%` });
+  await chrome.action.setBadgeText({ text: badgeText(summary, summary.prefs.badge) });
   await chrome.action.setBadgeBackgroundColor({ color });
 
   const { alertsSent = [] } = await get('alertsSent');
   const alerts = newAlerts(summary, alertsSent);
-  for (const a of alerts) {
+  // 關掉通知時一樣記下「已提醒」，之後打開才不會一次跳出一堆舊的
+  if (summary.prefs.notify !== false) for (const a of alerts) {
     chrome.notifications.create(a.key, {
       type: 'basic',
       iconUrl: chrome.runtime.getURL('icons/icon128.png'),
@@ -51,7 +63,7 @@ async function rememberGpayProfiles(list) {
   const fresh = names.filter((n) => !(n in profiles));
   if (!fresh.length) return;
   fresh.forEach((n) => (profiles[n] = true));
-  await set({ settings: { ...settings, gpayProfiles: profiles } });
+  await saveSettingsLocal({ ...settings, gpayProfiles: profiles });
 }
 
 // 多個分頁同時送資料時，storage 的「讀→改→寫」會互相覆蓋，所以全部排隊依序執行
@@ -79,14 +91,14 @@ async function ingest(list) {
 /** 把未對應的頻道自動歸到直播主（補別名或新增），設定有變才寫回 */
 async function runAutoMatch(records, { force = false } = {}) {
   const settings = await getSettings();
-  if (settings.autoMatch === false && !force) return { added: [], extended: [] };
+  if (settings.autoMatch === false && !force) return { added: [], extended: [], skipped: [] };
   const channels = Object.values(records || (await getRecords())).map((r) => ({ platform: r.platform, channel: r.channel }));
   const res = autoMatch(channels, settings);
   if (res.added.length || res.extended.length) {
-    await set({ settings: res.settings });
+    await saveSettingsLocal(res.settings);
     console.log('[SB] 自動對應：新增', res.added, '補別名', res.extended);
   }
-  return { added: res.added, extended: res.extended };
+  return { added: res.added, extended: res.extended, skipped: res.skipped || [] };
 }
 
 // ── 匯入過去紀錄 ──
@@ -161,7 +173,7 @@ async function migrateConnections() {
   const connected = {};
   for (const item of connectables())
     if (await chrome.permissions.contains({ origins: item.connect.origins })) connected[item.key] = true;
-  await set({ settings: { ...settings, connected } });
+  await saveSettingsLocal({ ...settings, connected }, { touch: false });
 }
 
 chrome.permissions.onAdded.addListener(() => serial(syncConnections));
@@ -173,7 +185,11 @@ chrome.permissions.onRemoved.addListener(() => serial(syncConnections));
 const SYNC_ALARM = 'sync-check';
 // 已存在就不要重建：service worker 常被喚醒，每次重建都會把計時歸零，可能永遠不觸發
 chrome.alarms.get(SYNC_ALARM).then((a) => a || chrome.alarms.create(SYNC_ALARM, { periodInMinutes: 15 }));
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === SYNC_ALARM) serial(() => maybeSync()); });
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name !== SYNC_ALARM) return;
+  serial(() => maybeSync());
+  serial(() => driveSync({ quiet: true }));
+});
 
 /** 目前開著的平台頁面（presence.js 回報的分頁，確認還存在） */
 async function livePlatformTab() {
@@ -283,20 +299,20 @@ const handlers = {
   // 送出前提醒：這筆送出去之後會不會超過上限
   checkSpend: async ({ platform, channel, amount, currency }) => {
     const [settings, summary] = await Promise.all([getSettings(), currentSummary()]);
-    return previewSpend(summary, settings, platform, channel, toTWD({ amount, currency }, settings));
+    return { ...previewSpend(summary, settings, platform, channel, toTWD({ amount, currency }, settings)), enabled: settings.display.guard !== false };
   },
   getSettings: () => getSettings(),
   getConnections: () => activeConnections(),
   // 設定頁已經先向使用者要到（或收回）網站權限，這裡只記下勾選狀態並重新註冊
   setConnected: ({ key, on }) => serial(async () => {
     const settings = await getSettings();
-    await set({ settings: { ...settings, connected: { ...settings.connected, [key]: !!on } } });
+    await saveSettingsLocal({ ...settings, connected: { ...settings.connected, [key]: !!on } }, { touch: false });
     return syncConnections();
   }),
   // 連結狀態只由 setConnected 改，避免設定頁手上的舊設定蓋掉
   saveSettings: ({ settings }) => serial(async () => {
     const { connected } = await getSettings();
-    await set({ settings: { ...settings, connected } });
+    await saveSettingsLocal(withDefaults({ ...settings, connected }));
     return refreshBadgeAndAlerts();
   }),
   getRecords: async ({ month }) => {
@@ -311,8 +327,29 @@ const handlers = {
     await set({ records });
     return refreshBadgeAndAlerts();
   },
-  importData: async ({ data }) => { await set(data); await serial(syncConnections); return refreshBadgeAndAlerts(); },
-  exportData: () => get(['settings', 'records']),
+  // 匯入：設定檔（只有設定）或完整備份（設定＋紀錄）。這台電腦的連結狀態保留；沒有紀錄的檔案不動既有紀錄
+  importData: ({ data }) => serial(async () => {
+    const pack = readPack(data);
+    if (!pack) throw new Error('不是斗內預算管家的檔案');
+    await saveSettingsLocal(applyRemote(await getSettings(), pack.settings));
+    if (pack.records) await set({ records: pack.records });
+    await syncConnections();
+    return { records: !!pack.records, summary: await refreshBadgeAndAlerts() };
+  }),
+  exportData: async () => ({ ...packSettings(await getSettings(), { device: await deviceName() }), records: await getRecords() }),
+  exportSettings: async () => packSettings(await getSettings(), { updatedAt: (await get('settingsUpdatedAt')).settingsUpdatedAt || Date.now(), device: await deviceName() }),
+  // ── Google 雲端硬碟同步 ──
+  driveStatus: () => driveStatus(),
+  driveConnect: () => serial(async () => {
+    await setDrive({ enabled: true, lastError: null });
+    return driveSync({ interactive: true });
+  }),
+  driveSyncNow: () => serial(() => driveSync({ interactive: true })),
+  driveDisconnect: () => serial(async () => {
+    await drive.signOut();
+    await setDrive({ enabled: false, syncedAt: 0, lastError: null, folderId: null, fileId: null });
+    return driveStatus();
+  }),
   clearRecords: async () => { await set({ records: {}, alertsSent: [] }); return refreshBadgeAndAlerts(); },
 };
 
@@ -327,7 +364,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   const { settings } = await get('settings');
-  if (!settings) await set({ settings: DEFAULT_SETTINGS });
+  if (!settings) await set({ settings: withDefaults(DEFAULT_SETTINGS) });
   else if (reason === 'update') await migrateConnections();
   await serial(syncConnections);
   await serial(dropBadHints);
@@ -337,7 +374,75 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason === 'install') chrome.runtime.openOptionsPage();
 });
 
-chrome.runtime.onStartup.addListener(async () => { await serial(syncConnections); await refreshBadgeAndAlerts(); });
+chrome.runtime.onStartup.addListener(async () => {
+  await serial(syncConnections);
+  await serial(() => driveSync({ quiet: true }));
+  await refreshBadgeAndAlerts();
+});
+
+// ── Google 雲端硬碟同步設定檔（見 lib/drive.js、lib/settings-sync.js）──
+// 狀態存在 storage.local 的 drive：{ enabled, folderId, fileId, syncedAt, lastError, lastAction, remoteDevice }
+// settingsUpdatedAt：這台電腦最後一次修改設定的時間（同步下載下來的設定，記成雲端那份的時間）
+async function getDrive() { return (await get('drive')).drive || { enabled: false }; }
+async function setDrive(patch) { const d = { ...(await getDrive()), ...patch }; await set({ drive: d }); return d; }
+
+async function deviceName() {
+  let { deviceId } = await get('deviceId');
+  if (!deviceId) { deviceId = Math.random().toString(36).slice(2, 8); await set({ deviceId }); }
+  const os = navigator.userAgentData?.platform || (/Mac/.test(navigator.userAgent) ? 'macOS' : /Win/.test(navigator.userAgent) ? 'Windows' : 'Linux');
+  return `${os}（${deviceId}）`;
+}
+
+async function driveStatus() {
+  const d = await getDrive();
+  const permitted = await chrome.permissions.contains({ permissions: ['identity'] }).catch(() => false);
+  return { ...d, configured: drive.clientConfigured(), permitted, folderName: drive.FOLDER_NAME, fileName: drive.FILE_NAME, device: await deviceName() };
+}
+
+/**
+ * 跟雲端比對一次：雲端比較新就下載套用，這台比較新就上傳。
+ * quiet：背景自動執行（未啟用、沒權限、還沒設定 OAuth 時直接略過，不記錯誤）
+ */
+async function driveSync({ interactive = false, quiet = false } = {}) {
+  const d = await getDrive();
+  if (!d.enabled) return driveStatus();
+  if (!drive.clientConfigured() || !(await chrome.permissions.contains({ permissions: ['identity'] }).catch(() => false))) {
+    if (!quiet) await setDrive({ lastError: drive.clientConfigured() ? '還沒允許「登入 Google 帳號」權限' : '這個版本還沒設定 Google 登入用的 OAuth 用戶端' });
+    return driveStatus();
+  }
+  try {
+    const conn = await drive.open({ interactive, ids: d });
+    const remote = readPack(await drive.readFile(conn));
+    const { settingsUpdatedAt = 0 } = await get('settingsUpdatedAt');
+    const action = decide({ localUpdatedAt: settingsUpdatedAt, syncedAt: d.syncedAt || 0, remoteUpdatedAt: remote ? remote.updatedAt : null });
+    const local = await getSettings();
+    if (action === 'pull') {
+      await saveSettingsLocal(applyRemote(local, remote.settings), { touch: false });
+      await set({ settingsUpdatedAt: remote.updatedAt });
+      await syncConnections();
+      await refreshBadgeAndAlerts();
+    } else if (action === 'push') {
+      const updatedAt = settingsUpdatedAt || Date.now();
+      if (!settingsUpdatedAt) await set({ settingsUpdatedAt: updatedAt });
+      await drive.writeFile(conn, packSettings(local, { updatedAt, device: await deviceName() }));
+    }
+    await setDrive({
+      folderId: conn.folderId, fileId: conn.fileId, syncedAt: Date.now(), lastError: null, lastAction: action,
+      remoteDevice: action === 'pull' ? remote.device : action === 'push' ? await deviceName() : d.remoteDevice,
+    });
+  } catch (e) {
+    console.warn('[SB] 雲端同步失敗', e);
+    await setDrive({ lastError: e.message || String(e), lastErrorCode: e.code || '' });
+  }
+  return driveStatus();
+}
+
+// 改完設定 3 秒後上傳（連續修改只傳一次）；service worker 被關掉也沒關係，15 分鐘的定時檢查會補上
+let pushTimer;
+function scheduleDrivePush() {
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => serial(() => driveSync({ quiet: true })), 3000);
+}
 
 // 0.1.0 的 ytchat.js 會把「傳送超級留言」面板裡的預覽卡當成已送出，而且每秒記一筆
 // （預覽卡沒有訊息 ID，退而用「金額|現在時間」當 key）。真的訊息一定有 ID，key 不含「|」。

@@ -48,3 +48,16 @@ test('backfillUrls 只取已連結的', () => {
   ]);
   assert.deepEqual(backfillUrls({}), []);
 });
+
+test('自訂平台與項目：出現在手動新增、排在「其他」前面；內建平台可再加項目', async () => {
+  const { useSettings, manualPlatforms, platformItems, platformLabel, platformColor, allPlatforms } = await import('../src/lib/platforms.js');
+  useSettings({ customPlatforms: [{ key: 'c-1', label: '買動漫', color: '--series-6' }], platformItems: { 'c-1': ['周邊', '畫冊'], youtube: ['周邊'] } });
+  assert.deepEqual(manualPlatforms().map((p) => p.key), ['hivebee', 'youtube', 'twitch', 'c-1', 'manual']);
+  assert.equal(platformLabel('c-1'), '買動漫');
+  assert.equal(platformColor('c-1'), '--series-6');
+  assert.deepEqual(platformItems('c-1'), ['周邊', '畫冊']);
+  assert.deepEqual(platformItems('youtube'), ['Super Chat', '會員', '贈送會員', '寶石', '周邊']);
+  useSettings({});
+  assert.deepEqual(allPlatforms().map((p) => p.key), ['hivebee', 'youtube', 'twitch', 'manual']);
+  assert.equal(platformLabel('c-1'), 'c-1');
+});

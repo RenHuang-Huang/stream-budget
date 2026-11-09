@@ -1,7 +1,7 @@
 // 斗內統計儀表板：Chart.js（趨勢、堆疊長條、環圈）＋ D3（日曆熱力圖）
 // Chart / d3 由 ../vendor/ 的 UMD 檔以全域變數提供（擴充功能頁不能從 CDN 載入程式）
 import { monthsBack, buildStats, lineSeries, recipientsOf, platformsOf, dailyTotals, recentRecords } from '../src/lib/stats.js';
-import { PLATFORMS, platformLabel, platformColor } from '../src/lib/platforms.js';
+import { allPlatforms, platformLabel, platformColor, useSettings } from '../src/lib/platforms.js';
 import { level } from '../src/lib/budget.js';
 import { localDate } from '../src/lib/gpay.js';
 
@@ -207,8 +207,9 @@ function renderMeters(sum) {
 // ───────────── 各平台堆疊長條 ─────────────
 function renderPlatBars(stats) {
   const per = stats.summaries.map((s) => Object.fromEntries(platformsOf(s).map((p) => [p.key.slice(2), p.spent])));
-  const used = PLATFORMS.map((p) => p.key).filter((p) => per.some((x) => x[p]));
-  $('#platBarsSub').textContent = (used.length ? used : PLATFORMS.map((p) => p.key)).map(platformLabel).join('／');
+  const keys = allPlatforms().map((p) => p.key);
+  const used = keys.filter((p) => per.some((x) => x[p]));
+  $('#platBarsSub').textContent = (used.length ? used : keys.filter((k) => k !== 'manual')).map(platformLabel).join('／');
   remake('platBars', {
     type: 'bar',
     data: {
@@ -399,6 +400,7 @@ function renderRecent() {
 
 // ───────────── 整頁 ─────────────
 function render() {
+  useSettings(settings);
   themeChartDefaults();
   const months = monthsBack(state.range);
   const stats = buildStats(records, settings, months);

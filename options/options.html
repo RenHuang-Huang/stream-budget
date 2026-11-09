@@ -21,9 +21,12 @@
       <a href="#sec-import"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>匯入過去紀錄</a>
       <a href="#sec-sync"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>自動更新</a>
       <a href="#sec-limits"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></svg>每月上限</a>
+      <a href="#sec-display"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>顯示與提醒</a>
       <a href="#sec-streamers"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4a4 4 0 0 1 0 8"/><path d="M22 21a7 7 0 0 0-5-6.7"/></svg>直播主</a>
+      <a href="#sec-platforms"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg>平台與項目</a>
       <a href="#sec-gpay"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>Google 付款資料</a>
       <a href="#sec-theme"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18" fill="currentColor"/></svg>外觀</a>
+      <a href="#sec-cloud"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 19H7a5 5 0 1 1 1.2-9.9A6 6 0 0 1 19.6 11 4 4 0 0 1 17.5 19z"/><path d="m9.5 14 2.5-2.5 2.5 2.5M12 11.5V17"/></svg>雲端同步</a>
       <a href="#sec-data"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>資料</a>
     </nav>
     <div class="side-foot">
@@ -113,6 +116,45 @@
       </div>
     </section>
 
+    <section class="card" id="sec-display">
+      <div class="card-h">
+        <div>
+          <h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>顯示與提醒</h2>
+          <p class="desc">在平台網頁上、工具列圖示上要顯示什麼，以及什麼時候通知你。</p>
+        </div>
+      </div>
+      <ul class="opt-list">
+        <li>
+          <label class="switch"><input type="checkbox" id="dispBanner"> 本月狀態條</label>
+          <p class="about">在 HiveBee、YouTube、Twitch、Google 付款中心的頁面角落，顯示本月總額與各直播主金額。</p>
+          <label class="control sm opt-side"><span class="pre">位置</span>
+            <select id="dispBannerPos" aria-label="狀態條位置">
+              <option value="auto">自動（聊天室在右邊時放左下）</option>
+              <option value="left">固定左下</option>
+              <option value="right">固定右下</option>
+            </select></label>
+        </li>
+        <li>
+          <label class="switch"><input type="checkbox" id="dispGuard"> 送出前提醒</label>
+          <p class="about">在 HiveBee 贊助按鈕、YouTube 超級留言、Twitch Cheer 旁邊顯示「送出後本月會變成多少」。只提醒，不會擋住送出。</p>
+        </li>
+        <li>
+          <label class="switch"><input type="checkbox" id="dispNotify"> 上限通知</label>
+          <p class="about">某位直播主或本月總額達到提醒門檻、超過上限時，跳出系統通知（每個門檻每月只通知一次）。</p>
+        </li>
+        <li>
+          <span class="opt-name">工具列圖示</span>
+          <p class="about">擴充功能圖示上的小標籤。</p>
+          <label class="control sm opt-side"><span class="pre">顯示</span>
+            <select id="dispBadge" aria-label="工具列圖示顯示">
+              <option value="percent">總額已用比例（例如 46%）</option>
+              <option value="remaining">總額剩餘金額（例如 1.9k）</option>
+              <option value="off">不顯示</option>
+            </select></label>
+        </li>
+      </ul>
+    </section>
+
     <section class="card" id="sec-streamers">
       <div class="card-h">
         <div>
@@ -135,7 +177,22 @@
         </table>
       </div>
       <button class="btn ghost add-row" id="add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>新增直播主</button>
-      <p class="hint">自動對應：有新紀錄進來時，把名稱相同的頻道（跨平台）歸成同一位直播主；和既有直播主重疊就補進別名，否則新增一位（標示「自動」，上限用預設值）。刪除自動新增的直播主並儲存後，那些頻道就不會再被自動建立。</p>
+      <p class="hint">自動對應：有新紀錄進來時，把名稱相同的頻道（跨平台）歸成同一位直播主，新增一位（標示「自動」，上限用預設值），或補進「未鎖定」直播主的別名。<strong>鎖定</strong>的直播主不會被自動修改；你自己新增的直播主預設鎖定，和他名稱相近的新頻道會留在「未對應」，由你決定要不要加進別名。刪除自動新增的直播主並儲存後，那些頻道就不會再被自動建立。</p>
+    </section>
+
+    <section class="card" id="sec-platforms">
+      <div class="card-h">
+        <div>
+          <h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg>平台與項目</h2>
+          <p class="desc">彈出視窗「手動新增一筆」可以選的平台與項目。內建平台的項目可以再加；也可以新增自己的平台（例如「買動漫」的周邊），這些平台沒有網站可以讀，紀錄都用手動新增。</p>
+        </div>
+      </div>
+      <ul class="plat-list" id="platList"></ul>
+      <div class="row add-plat">
+        <label class="control" style="width:240px"><span class="pre">平台名稱</span><input id="newPlatName" maxlength="20" placeholder="例如：買動漫"></label>
+        <button class="btn" id="addPlat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>新增平台</button>
+        <span class="status-text" id="platStatus"></span>
+      </div>
     </section>
 
     <section class="card" id="sec-gpay">
@@ -162,15 +219,34 @@
       </div>
     </section>
 
+    <section class="card" id="sec-cloud">
+      <div class="card-h">
+        <div>
+          <h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 19H7a5 5 0 1 1 1.2-9.9A6 6 0 0 1 19.6 11 4 4 0 0 1 17.5 19z"/><path d="m9.5 14 2.5-2.5 2.5 2.5M12 11.5V17"/></svg>雲端同步</h2>
+          <p class="desc">把設定檔存到你自己的 Google 雲端硬碟，多台電腦自動保持一致：每月上限、直播主與別名（含鎖定）、平台與項目、顯示與提醒、Google 付款資料勾選。交易紀錄與「連結平台」不同步（各台電腦各自讀取）。</p>
+        </div>
+      </div>
+      <div class="cloud-box" id="cloudBox">
+        <div class="cloud-state"><span class="dot" id="cloudDot"></span><span id="cloudStatus">讀取中…</span></div>
+        <div class="row">
+          <button class="btn primary" id="cloudConnect">連結 Google 雲端硬碟</button>
+          <button class="btn" id="cloudSync" hidden>立即同步</button>
+          <button class="btn ghost" id="cloudOff" hidden>中斷連結</button>
+        </div>
+      </div>
+      <p class="hint" id="cloudHint">只會在雲端硬碟建立一個專用資料夾「<span id="cloudFolder">斗內預算管家</span>」，裡面放一個設定檔。授權範圍是 Google 的 <code>drive.file</code>：擴充功能只看得到自己建立的這個資料夾和檔案，看不到你雲端硬碟裡的其他任何東西。改完設定約 3 秒後上傳；另一台電腦每 15 分鐘、開啟 Chrome 或打開這一頁時檢查，雲端比較新就套用。</p>
+    </section>
+
     <section class="card" id="sec-data">
       <div class="card-h">
         <div>
           <h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>資料</h2>
-          <p class="desc">設定與交易紀錄只存在這台電腦的 Chrome 裡。換電腦前可以先匯出備份。</p>
+          <p class="desc">設定與交易紀錄存在這台電腦的 Chrome 裡。「匯出設定」只有設定（含直播主對應），適合分享或手動搬到別台電腦；「匯出全部」再加上交易紀錄。匯入只有設定的檔案時，既有的交易紀錄不會被清掉。</p>
         </div>
       </div>
       <div class="row">
-        <button class="btn" id="export"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>匯出 JSON</button>
+        <button class="btn" id="exportSettings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>匯出設定</button>
+        <button class="btn" id="export"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>匯出全部</button>
         <label class="btn file"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M5 3h14"/></svg>匯入 JSON<input id="import" type="file" accept="application/json"></label>
         <button class="btn danger" id="clear" style="margin-left:auto">清除所有交易紀錄</button>
       </div>

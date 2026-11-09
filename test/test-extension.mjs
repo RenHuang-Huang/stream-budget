@@ -7,11 +7,17 @@ import path from 'node:path';
 export const root = path.resolve(import.meta.dirname, '..');
 const SKIP = new Set(['node_modules', '.git', '.agents', '.claude', 'docs', 'test']);
 
-export function makeTestExtension() {
+// identity：測試雲端同步用，把「登入 Google 帳號」權限改成安裝時就有，並填一個假的 OAuth 用戶端（不會真的連 Google，
+// 測試會在 service worker 裡換掉 chrome.identity 與 fetch）
+export function makeTestExtension({ identity = false } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'sb-ext-'));
   cpSync(root, dir, { recursive: true, filter: (src) => !SKIP.has(path.relative(root, src).split(path.sep)[0]) });
   const m = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   m.host_permissions = m.optional_host_permissions;
+  if (identity) {
+    m.permissions = [...m.permissions, 'identity'];
+    m.oauth2 = { ...m.oauth2, client_id: 'test-client.apps.googleusercontent.com' };
+  }
   writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m, null, 2));
   return dir;
 }

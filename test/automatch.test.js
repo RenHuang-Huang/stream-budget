@@ -44,12 +44,32 @@ test('autoMatch 用真實頻道：跨平台歸成同一人、不動已對應的�
   for (const { platform, channel } of real) if (channel) assert.ok(matchStreamer(settings, platform, channel), channel);
 });
 
-test('新頻道和既有直播主有共同片段時補進別名，不另建', () => {
-  const s0 = { ...S, streamers: [...S.streamers, { id: 'haru', name: '晴晴', limit: 500, aliases: { hivebee: ['星野晴晴'], youtube: [], twitch: [] } }] };
+test('新頻道和未鎖定的直播主有共同片段時補進別名，不另建', () => {
+  const s0 = { ...S, streamers: [...S.streamers, { id: 'haru', name: '晴晴', limit: 500, locked: false, aliases: { hivebee: ['星野晴晴'], youtube: [], twitch: [] } }] };
   const { settings, added, extended } = autoMatch([{ platform: 'twitch', channel: 'hoshi_haru 星野晴晴' }, { platform: 'youtube', channel: 'Hoshi Haru' }], s0);
   assert.deepEqual(added, []);
   assert.deepEqual(extended, ['晴晴']);
   assert.deepEqual(settings.streamers.find((s) => s.id === 'haru').aliases.youtube, ['Hoshi Haru']);
+});
+
+test('自己設定的直播主（預設鎖定）不會被自動補別名，也不會另建一位', () => {
+  const haru = { id: 'haru', name: '晴晴', limit: 500, aliases: { hivebee: ['星野晴晴'], youtube: [], twitch: [] } };
+  const s0 = { ...S, streamers: [...S.streamers, haru] };
+  const r = autoMatch([{ platform: 'twitch', channel: 'hoshi_haru 星野晴晴' }, { platform: 'youtube', channel: 'Hoshi Haru' }], s0);
+  assert.deepEqual(r.added, []);
+  assert.deepEqual(r.extended, []);
+  assert.deepEqual(r.skipped, ['晴晴']);
+  assert.equal(r.settings, s0); // 設定完全沒變
+  assert.deepEqual(r.settings.streamers.find((s) => s.id === 'haru').aliases, haru.aliases);
+});
+
+test('自動建立的直播主預設不鎖定，之後的新頻道仍會補進去', () => {
+  const auto = { id: 'auto-1', name: '晴晴', limit: 500, auto: true, aliases: { hivebee: ['星野晴晴'], youtube: [], twitch: [] } };
+  const ch = [{ platform: 'twitch', channel: 'hoshi_haru 星野晴晴' }, { platform: 'youtube', channel: 'Hoshi Haru' }];
+  const r = autoMatch(ch, { ...S, streamers: [auto] });
+  assert.deepEqual(r.extended, ['晴晴']);
+  const r2 = autoMatch(ch, { ...S, streamers: [{ ...auto, locked: true }] });
+  assert.deepEqual(r2.skipped, ['晴晴']);
 });
 
 test('使用者排除的頻道不再自動建立；沒有可處理的頻道時回傳原設定', () => {

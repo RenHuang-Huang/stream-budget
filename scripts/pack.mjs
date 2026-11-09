@@ -13,6 +13,10 @@ const store = readFileSync(path.join(root, 'CHROMEWEBSTORE.md'), 'utf8');
 if (!store.includes(`version\` ${version}`)) {
   console.warn(`⚠ CHROMEWEBSTORE.md 的「對應 manifest version」不是 ${version}，送審前記得更新權限說明與變更紀錄。`);
 }
+const manifest = JSON.parse(readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+if (!/\.apps\.googleusercontent\.com$/.test(manifest.oauth2?.client_id || '') || /^YOUR_/.test(manifest.oauth2?.client_id || '')) {
+  console.warn('⚠ manifest 的 oauth2.client_id 還是範本值，Google 雲端同步無法使用（設定方式見 docs/Google雲端同步設定.md）。');
+}
 for (const f of include) if (!existsSync(path.join(root, f))) throw new Error(`找不到 ${f}`);
 
 const out = path.join(root, 'dist', `stream-budget-${version}.zip`);

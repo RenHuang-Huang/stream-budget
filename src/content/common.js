@@ -34,12 +34,15 @@ globalThis.SB = (() => {
 
   /**
    * 角落的本月狀態條。side：YouTube／Twitch 的聊天室在右邊，放左下角才不會蓋到送出按鈕
-   * 本月還沒有任何金額時不顯示（已經顯示的也收掉）
+   * 本月還沒有任何金額、或使用者在設定頁關掉狀態條時不顯示（已經顯示的也收掉）
+   * summary.prefs.bannerPosition：auto 用呼叫端建議的 side，left／right 固定
    */
   function showBanner(summary, side = 'right') {
     if (!summary || window !== window.top) return; // 聊天室等 iframe 裡不顯示，避免同一頁出現兩個
     let el = document.getElementById('sb-banner');
-    if (!summary.total) {
+    const prefs = summary.prefs || {};
+    if (prefs.bannerPosition === 'left' || prefs.bannerPosition === 'right') side = prefs.bannerPosition;
+    if (!summary.total || prefs.banner === false) {
       if (el) el.remove();
       return;
     }
@@ -104,6 +107,11 @@ globalThis.SB = (() => {
     gSig = sig;
     const res = await send('checkSpend', query);
     if (sig !== gSig || !res) return;
+    if (res.enabled === false) { // 設定頁關掉了送出前提醒
+      if (gEl) gEl.remove();
+      gRes = null;
+      return;
+    }
     gRes = res;
     if (!gEl) {
       gEl = document.createElement('div');

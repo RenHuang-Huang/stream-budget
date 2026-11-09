@@ -7,7 +7,8 @@
     "e2e": "node test/e2e.mjs",
     "docs:shots": "node test/screenshots.mjs",
     "pack": "node scripts/pack.mjs",
-    "store:shots": "node scripts/store-shots.mjs"
+    "store:shots": "node scripts/store-shots.mjs",
+    "e2e:settings": "node test/e2e-settings.mjs"
   },
   "devDependencies": {
     "playwright": "^1.64.1"

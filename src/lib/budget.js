@@ -19,6 +19,18 @@ export const DEFAULT_SETTINGS = {
   autoMatchIgnore: [],
   // 使用者勾選要連結的平台／來源（見 platforms.js 的 connect）：{ hivebee: true, … }；沒勾的網站不讀取
   connected: {},
+  // 顯示與提醒（設定頁「顯示與提醒」）
+  display: {
+    banner: true, // 平台網頁角落的本月狀態條
+    bannerPosition: 'auto', // auto：聊天室在右邊的頁面放左下，其他放右下；left／right：固定
+    guard: true, // 送出按鈕旁的「送出後本月會變成多少」
+    notify: true, // 接近／超過上限時的系統通知
+    badge: 'percent', // 工具列圖示上的徽章：percent 已用比例、remaining 剩餘金額、off 不顯示
+  },
+  // 使用者自訂的平台（沒有網站可讀，手動新增紀錄用）：[{ key: 'c-…', label: '買動漫', color: '--series-5' }]
+  customPlatforms: [],
+  // 各平台額外的項目（手動新增時可選）：{ manual: ['周邊'], 'c-…': ['周邊', '畫冊'] }
+  platformItems: {},
   streamers: [
     {
       id: 'cocoro',
@@ -29,6 +41,15 @@ export const DEFAULT_SETTINGS = {
     },
   ],
 };
+
+/** 補上新版才有的設定欄位（舊版存下來的設定、匯入的 JSON、雲端同步下來的設定都會缺） */
+export function withDefaults(settings) {
+  const s = settings || DEFAULT_SETTINGS;
+  return { ...DEFAULT_SETTINGS, ...s, display: { ...DEFAULT_SETTINGS.display, ...(s.display || {}) } };
+}
+
+/** 直播主是否鎖定：鎖定的直播主，自動對應不會替他補別名。沒設定時：自動建立的不鎖、自己建立的鎖定 */
+export const isLocked = (s) => s.locked ?? !s.auto;
 
 /** 正規化名稱：全形轉半形、轉小寫、去除符號與 emoji */
 export const norm = (s) =>
@@ -162,4 +183,16 @@ export function previewSpend(summary, settings, platform, channel, twd) {
   const rank = { ok: 0, warn: 1, over: 2 };
   const worst = streamer && rank[streamer.level] > rank[totalLevel] ? streamer.level : totalLevel;
   return { twd, streamer, total: summary.total, totalLimit: summary.totalLimit, totalAfter, totalLevel, level: worst };
+}
+
+/** 工具列徽章文字：已用比例、剩餘金額（超過 1000 用 k）或不顯示 */
+export function badgeText(summary, mode) {
+  if (mode === 'off') return '';
+  if (mode === 'remaining') {
+    const left = summary.totalLimit - summary.total;
+    const abs = Math.abs(left);
+    const n = abs >= 1000 ? `${(abs / 1000).toFixed(abs >= 10000 ? 0 : 1)}k` : String(Math.round(abs));
+    return left < 0 ? `-${n}` : n;
+  }
+  return `${summary.totalLimit ? Math.round((summary.total / summary.totalLimit) * 100) : 0}%`;
 }
